@@ -10,6 +10,7 @@
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family:'Noto Sans JP',sans-serif; background:#faf9f7; color:#2d2a26; min-height:100vh; }
 button { font-family:inherit; }
+input { font-family:inherit; }
 #progress { position:fixed;top:0;left:0;right:0;height:3px;background:#eee;z-index:999; }
 #progress-bar { height:100%;width:0;background:#c4a882;transition:width 0.4s; }
 #app { display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:48px 20px; }
@@ -28,11 +29,12 @@ button { font-family:inherit; }
 .choice-sub { font-size:11px;color:#8c8580;margin-top:2px; }
 .step-count { font-size:11px;color:#8c8580;letter-spacing:2px;margin-bottom:28px; }
 .brand { font-size:10px;color:#c4c0bc;letter-spacing:1px; }
+.name-input { width:100%;max-width:280px;padding:14px 20px;border:1.5px solid #e8e5e1;border-radius:12px;font-size:16px;text-align:center;outline:none;transition:border-color 0.2s;background:#fff;color:#2d2a26; }
+.name-input:focus { border-color:#c4a882; }
+.name-input::placeholder { color:#c4c0bc; }
 .share-card { background:#fff;border-radius:24px;padding:36px 32px;max-width:400px;width:100%;box-shadow:0 4px 30px rgba(0,0,0,0.06);position:relative;overflow:hidden; }
 .share-card-line { position:absolute;top:0;left:0;right:0;height:4px; }
 .dot { width:7px;height:7px;border-radius:50%;display:inline-block; }
-.dot-on { background:#c4a882; }
-.dot-off { background:#e0dcd8; }
 @media (max-width:520px) {
   .card { padding:32px 24px; }
   .share-card { padding:28px 20px; }
@@ -45,121 +47,279 @@ button { font-family:inherit; }
 <div id="app"></div>
 
 <script>
-const A = '#c4a882', TM = '#2d2a26', TS = '#8c8580';
+const A = '#c4a882', AL = '#f0e8dd', TM = '#2d2a26', TS = '#8c8580';
 
-const CATEGORIES = [
-  {key:'appetite',  label:'食欲',     icon:'🍽️', questions:['ごはんの食いつきはどうですか？','いつもの量を食べていますか？','おやつへの反応はありますか？']},
-  {key:'water',     label:'水分摂取', icon:'💧', questions:['水を飲む量は正常ですか？','水を飲む頻度は変わりましたか？']},
-  {key:'activity',  label:'活動量',   icon:'🏃', questions:['よく動き回っていますか？','遊びに反応しますか？','寝ている時間が増えましたか？']},
-  {key:'coat',      label:'毛並み',   icon:'✨', questions:['毛艶は良いですか？','毛玉や脱毛はありますか？','グルーミングは適度にしていますか？']},
-  {key:'excretion', label:'排泄',     icon:'🚽', questions:['うんちの状態は正常ですか？','おしっこの量・回数は正常ですか？','トイレ以外で粗相していませんか？']},
-  {key:'eyes_nose', label:'目・鼻',   icon:'👁️', questions:['目やにや涙は多くないですか？','鼻水やくしゃみはありますか？','目の輝きは正常ですか？']},
-  {key:'oral',      label:'口腔',     icon:'🦷', questions:['口臭はありますか？','よだれが多くないですか？','歯茎の色は正常（ピンク色）ですか？']},
-  {key:'mood',      label:'機嫌・様子',icon:'😺', questions:['いつも通りの性格ですか？','隠れたり引きこもっていませんか？','鳴き声に変化はありませんか？']},
+// 質問定義：間接的に体調を判定する生活行動ベースの質問
+const QUESTIONS = [
+  // 食欲系
+  {key:'appetite', icon:'🍽️', q:'ごはんの時間になると、どんな反応をしますか？',
+    opts:[
+      {t:'走ってきて催促する', s:5},
+      {t:'気づいて近寄ってくる', s:4},
+      {t:'呼ぶと来るが、すぐには食べない', s:3},
+      {t:'あまり興味を示さない', s:2},
+      {t:'ほとんど食べに来ない', s:1},
+    ]},
+  {key:'appetite2', icon:'🐟', q:'最近のごはんの食べ方で、当てはまるものは？',
+    opts:[
+      {t:'いつも通りきれいに完食する', s:5},
+      {t:'ほぼ食べるが、少し残すことがある', s:4},
+      {t:'食べるのに時間がかかるようになった', s:3},
+      {t:'好きなものだけ選んで食べる', s:2},
+      {t:'フードの前で匂いだけ嗅いで離れる', s:1},
+    ]},
+  // 水分系
+  {key:'water', icon:'💧', q:'お水を飲んでいる様子で気になることは？',
+    opts:[
+      {t:'特に変わりなく飲んでいる', s:5},
+      {t:'少し飲む量が増えた気がする', s:3},
+      {t:'飲む量が減った気がする', s:2},
+      {t:'水をあちこちで探しているように見える', s:2},
+      {t:'ほとんど飲んでいるところを見ない', s:1},
+    ]},
+  // 活動量系
+  {key:'activity', icon:'🎾', q:'おもちゃや動くものへの反応は？',
+    opts:[
+      {t:'目を輝かせてすぐ飛びつく', s:5},
+      {t:'気分が良いときは遊ぶ', s:4},
+      {t:'目では追うが、あまり動かない', s:3},
+      {t:'以前より遊ばなくなった', s:2},
+      {t:'まったく興味を示さない', s:1},
+    ]},
+  {key:'activity2', icon:'🏠', q:'普段の過ごし方で一番近いのは？',
+    opts:[
+      {t:'家の中を自由に歩き回っている', s:5},
+      {t:'お気に入りの場所を行き来している', s:4},
+      {t:'一箇所でじっとしていることが多い', s:3},
+      {t:'最近、隠れている時間が増えた', s:2},
+      {t:'ほとんど動かずずっと同じ場所にいる', s:1},
+    ]},
+  // 毛並み系
+  {key:'coat', icon:'🪮', q:'毛づくろい（グルーミング）の様子は？',
+    opts:[
+      {t:'適度にきれいに整えている', s:5},
+      {t:'以前と変わらないと思う', s:4},
+      {t:'同じ場所ばかり舐めている', s:3},
+      {t:'あまり毛づくろいをしなくなった', s:2},
+      {t:'毛がボサボサで手入れしていない様子', s:1},
+    ]},
+  {key:'coat2', icon:'✨', q:'触ったときの被毛の状態は？',
+    opts:[
+      {t:'ツヤツヤしていて手触りが良い', s:5},
+      {t:'普通だと思う', s:4},
+      {t:'少しパサつきがある気がする', s:3},
+      {t:'毛玉ができたり、抜け毛が増えた', s:2},
+      {t:'フケが多い、または脂っぽい', s:1},
+    ]},
+  // 排泄系
+  {key:'excretion', icon:'🚽', q:'トイレの様子で、気になることはありますか？',
+    opts:[
+      {t:'特に変わったことはない', s:5},
+      {t:'回数が少し変わった気がする', s:3},
+      {t:'トイレの前で長く座っていることがある', s:2},
+      {t:'トイレ以外の場所でしてしまうことがある', s:2},
+      {t:'何度もトイレに行くが出ていない様子', s:1},
+    ]},
+  // 目・鼻系
+  {key:'eyes_nose', icon:'👀', q:'お顔まわりの様子で当てはまるものは？',
+    opts:[
+      {t:'いつも通りきれいな状態', s:5},
+      {t:'たまに目の周りが少し汚れる', s:4},
+      {t:'目やにや涙が以前より多い', s:3},
+      {t:'くしゃみが増えた、鼻がグズグズしている', s:2},
+      {t:'目が開きにくそう、鼻水が出ている', s:1},
+    ]},
+  // 口腔系
+  {key:'oral', icon:'😸', q:'あくびやすりすりの時に、お口の匂いは気になりますか？',
+    opts:[
+      {t:'特に気にならない', s:5},
+      {t:'たまに少し匂う程度', s:4},
+      {t:'以前より匂いが強くなった気がする', s:3},
+      {t:'顔を近づけると匂いが分かる', s:2},
+      {t:'かなり匂いが気になる', s:1},
+    ]},
+  {key:'oral2', icon:'🦷', q:'食べ方やよだれの変化はありますか？',
+    opts:[
+      {t:'普通に食べているし、よだれも気にならない', s:5},
+      {t:'特に変わった様子はない', s:4},
+      {t:'片側だけで噛んでいるように見える', s:2},
+      {t:'食べこぼしが増えた', s:2},
+      {t:'よだれが多い、または食べにくそう', s:1},
+    ]},
+  // 機嫌・メンタル系
+  {key:'mood', icon:'💛', q:'あなたが帰宅したとき、どんな反応をしますか？',
+    opts:[
+      {t:'走ってきてお出迎えしてくれる', s:5},
+      {t:'顔を上げてこちらを見る', s:4},
+      {t:'気づいているが、あまり反応しない', s:3},
+      {t:'最近出迎えなくなった', s:2},
+      {t:'隠れたまま出てこない', s:1},
+    ]},
+  {key:'mood2', icon:'🌙', q:'夜の過ごし方で、変わったことはありますか？',
+    opts:[
+      {t:'いつも通り穏やかに寝ている', s:5},
+      {t:'特に変わりはない', s:4},
+      {t:'夜中に鳴くことが増えた', s:3},
+      {t:'夜中に落ち着かず動き回っている', s:2},
+      {t:'逆に一日中ほとんど動かない', s:1},
+    ]},
+  // 体重・体型
+  {key:'weight', icon:'⚖️', q:'最近の体つきで気になることは？',
+    opts:[
+      {t:'特に変わりない', s:5},
+      {t:'少しふっくらしてきたかも', s:3},
+      {t:'少し痩せてきた気がする', s:2},
+      {t:'お腹だけ出てきた、または背骨が目立つ', s:2},
+      {t:'見た目にはっきり分かるほど変化した', s:1},
+    ]},
+  // 総合
+  {key:'overall_feel', icon:'🐱', q:'ここ最近の愛猫の様子を総合的に見て、どう感じますか？',
+    opts:[
+      {t:'とても元気で安心している', s:5},
+      {t:'まあ普段通りだと思う', s:4},
+      {t:'なんとなく少し気になるところがある', s:3},
+      {t:'いつもと違う気がして心配', s:2},
+      {t:'明らかにおかしいと感じる', s:1},
+    ]},
 ];
 
-const CHOICES = [
-  {v:5, label:'とても良い', sub:'絶好調！'},
-  {v:4, label:'良い', sub:'調子が良さそう'},
-  {v:3, label:'普通', sub:'特に変わりない'},
-  {v:2, label:'やや気になる', sub:'少し心配'},
-  {v:1, label:'気になる', sub:'明らかに変化がある'},
+// スコアをカテゴリに集約
+const SCORE_CATEGORIES = [
+  {key:'appetite', label:'食欲', icon:'🍽️', keys:['appetite','appetite2']},
+  {key:'water',    label:'水分', icon:'💧', keys:['water']},
+  {key:'activity', label:'活動', icon:'🏃', keys:['activity','activity2']},
+  {key:'coat',     label:'毛並み', icon:'✨', keys:['coat','coat2']},
+  {key:'excretion',label:'排泄', icon:'🚽', keys:['excretion']},
+  {key:'eyes_nose',label:'目・鼻', icon:'👁️', keys:['eyes_nose']},
+  {key:'oral',     label:'口腔', icon:'🦷', keys:['oral','oral2']},
+  {key:'mood',     label:'気分', icon:'💛', keys:['mood','mood2']},
+  {key:'weight',   label:'体型', icon:'⚖️', keys:['weight']},
+  {key:'overall_feel', label:'総合', icon:'🐱', keys:['overall_feel']},
 ];
 
-let step = 0;
+let step = 0; // 0=intro, 1=name, 2〜=questions, last+1=result, last+2=history
+let catName = localStorage.getItem('_catName') || '';
 let scores = {};
 let history = JSON.parse(localStorage.getItem('_catHealthHistory') || '[]');
-const total = CATEGORIES.length;
+const total = QUESTIONS.length;
 const app = document.getElementById('app');
 const progressEl = document.getElementById('progress');
 const progressBar = document.getElementById('progress-bar');
 
-function radarChart(sc, size) {
-  const cx=size/2,cy=size/2,r=size/2-30,n=CATEGORIES.length,as=Math.PI*2/n;
+function calcCategoryScores() {
+  const cs = {};
+  for (const cat of SCORE_CATEGORIES) {
+    const vals = cat.keys.map(k => scores[k]).filter(v => v != null);
+    cs[cat.key] = vals.length ? Math.round(vals.reduce((s,v)=>s+v,0)/vals.length*10)/10 : 0;
+  }
+  return cs;
+}
+
+function radarChart(cs, size) {
+  const cats = SCORE_CATEGORIES;
+  const cx=size/2,cy=size/2,r=size/2-30,n=cats.length,as=Math.PI*2/n;
   let grid='',axes='',labels='',data='';
   for(let lv=1;lv<=5;lv++){const pts=[];for(let i=0;i<n;i++){const a=as*i-Math.PI/2;pts.push(`${cx+r*(lv/5)*Math.cos(a)},${cy+r*(lv/5)*Math.sin(a)}`);}grid+=`<polygon points="${pts.join(' ')}" fill="none" stroke="#e8e5e1" stroke-width="0.8"/>`;}
   for(let i=0;i<n;i++){const a=as*i-Math.PI/2;axes+=`<line x1="${cx}" y1="${cy}" x2="${cx+r*Math.cos(a)}" y2="${cy+r*Math.sin(a)}" stroke="#e8e5e1" stroke-width="0.5"/>`;}
-  for(let i=0;i<n;i++){const a=as*i-Math.PI/2;labels+=`<text x="${cx+(r+18)*Math.cos(a)}" y="${cy+(r+18)*Math.sin(a)}" text-anchor="middle" dominant-baseline="central" fill="${TS}" font-size="9" font-weight="600">${CATEGORIES[i].icon}</text>`;}
-  if(Object.keys(sc).length){const pts=[],avg=Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length,color=avg>=4?'#c4a882':avg>=3?'#d4b896':'#a08868';for(let i=0;i<n;i++){const a=as*i-Math.PI/2,v=sc[CATEGORIES[i].key]||0;pts.push(`${cx+r*(v/5)*Math.cos(a)},${cy+r*(v/5)*Math.sin(a)}`);}data=`<polygon points="${pts.join(' ')}" fill="${color}" fill-opacity="0.15" stroke="${color}" stroke-width="2"/>`;for(let i=0;i<n;i++){const a=as*i-Math.PI/2,v=sc[CATEGORIES[i].key]||0;data+=`<circle cx="${cx+r*(v/5)*Math.cos(a)}" cy="${cy+r*(v/5)*Math.sin(a)}" r="3" fill="${color}"/>`;}}
+  for(let i=0;i<n;i++){const a=as*i-Math.PI/2;labels+=`<text x="${cx+(r+20)*Math.cos(a)}" y="${cy+(r+20)*Math.sin(a)}" text-anchor="middle" dominant-baseline="central" fill="${TS}" font-size="8">${cats[i].icon}</text>`;}
+  if(Object.keys(cs).length){const pts=[],vals=Object.values(cs),avg=vals.reduce((s,v)=>s+v,0)/vals.length,color=avg>=4?'#8baa7c':avg>=3?'#c4a882':'#b08860';for(let i=0;i<n;i++){const a=as*i-Math.PI/2,v=cs[cats[i].key]||0;pts.push(`${cx+r*(v/5)*Math.cos(a)},${cy+r*(v/5)*Math.sin(a)}`);}data=`<polygon points="${pts.join(' ')}" fill="${color}" fill-opacity="0.15" stroke="${color}" stroke-width="2"/>`;for(let i=0;i<n;i++){const a=as*i-Math.PI/2,v=cs[cats[i].key]||0;data+=`<circle cx="${cx+r*(v/5)*Math.cos(a)}" cy="${cy+r*(v/5)*Math.sin(a)}" r="3" fill="${color}"/>`;}}
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${grid}${axes}${data}${labels}</svg>`;
 }
 
-function overall(sc) {
-  if(!Object.keys(sc).length) return {text:'未回答',color:TS};
-  const avg=Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length;
-  if(avg>=4.5) return {text:'とても元気！',color:'#6b8e5e'};
-  if(avg>=3.5) return {text:'おおむね良好',color:'#6b8e5e'};
-  if(avg>=2.5) return {text:'少し気になる点あり',color:'#b8963c'};
-  if(avg>=1.5) return {text:'注意が必要',color:'#c08040'};
-  return {text:'獣医に相談を',color:'#b05050'};
-}
-
-function moodType(sc) {
-  const avg=Object.values(sc).length?Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length:0;
-  if(avg>=4.5) return {name:'絶好調キラキラモード',emoji:'✨',color:'#6b8e5e',msg:'今日の愛猫は最高にご機嫌！この調子をキープ！'};
-  if((sc.activity||0)>=4&&(sc.appetite||0)>=4) return {name:'元気いっぱいハンターモード',emoji:'🦁',color:'#6b8e5e',msg:'食欲も活動量もバッチリ！遊びたい気分みたい'};
-  if((sc.mood||0)>=4&&(sc.coat||0)>=4) return {name:'ご機嫌プリンセスモード',emoji:'👑',color:'#8b7bb0',msg:'毛並みツヤツヤ、ご機嫌な一日！'};
-  if(avg>=3.5) return {name:'まったりリラックスモード',emoji:'😌',color:'#7090b0',msg:'のんびり穏やかに過ごしています'};
-  if((sc.appetite||0)<=2||(sc.water||0)<=2) return {name:'ちょっとお疲れモード',emoji:'😿',color:'#c08040',msg:'食欲や水分が少し気になります。様子を見てあげて'};
-  if((sc.oral||0)<=2) return {name:'お口ケア注意モード',emoji:'🦷',color:'#c08040',msg:'口腔の状態が気になります。デンタルケアを意識して'};
-  if(avg>=2.5) return {name:'ちょっぴり気になるモード',emoji:'🤔',color:'#b8963c',msg:'少し気になる点あり。注意深く見守ってあげて'};
-  return {name:'お大事にモード',emoji:'🏥',color:'#b05050',msg:'体調が心配です。早めに獣医さんへ相談を'};
+function getMoodType(cs) {
+  const vals = Object.values(cs);
+  const avg = vals.length ? vals.reduce((s,v)=>s+v,0)/vals.length : 0;
+  if(avg>=4.5) return {name:'絶好調キラキラモード',emoji:'✨',color:'#8baa7c',msg:'とても健康的な状態です。この調子を維持していきましょう！'};
+  if(cs.activity>=4&&cs.appetite>=4) return {name:'元気いっぱいモード',emoji:'🦁',color:'#8baa7c',msg:'食欲も活動量もバッチリ。元気に過ごせています。'};
+  if(cs.mood>=4&&cs.coat>=4) return {name:'ご機嫌リラックスモード',emoji:'👑',color:'#9b8bb8',msg:'毛並みも良く、穏やかに過ごせていますね。'};
+  if(avg>=3.5) return {name:'おだやかモード',emoji:'😌',color:'#7090b0',msg:'大きな問題はなさそうです。引き続き見守ってあげてください。'};
+  if(cs.appetite<=2.5||cs.water<=2.5) return {name:'ちょっとお疲れモード',emoji:'😿',color:'#c4a060',msg:'食事や水分の変化が見られます。様子を見てあげてください。'};
+  if(cs.oral<=2.5) return {name:'お口ケア注意モード',emoji:'🦷',color:'#c4a060',msg:'お口まわりに変化があるかもしれません。ケアを見直してみましょう。'};
+  if(avg>=2.5) return {name:'少し気になるモード',emoji:'🤔',color:'#b8963c',msg:'いくつか気になる変化があります。注意深く見守ってあげてください。'};
+  return {name:'おだいじにモード',emoji:'🏥',color:'#b05050',msg:'体調の変化が大きいようです。早めにかかりつけの獣医さんへ相談しましょう。'};
 }
 
 function render() {
-  progressEl.style.display = (step >= 1 && step <= total) ? '' : 'none';
-  progressBar.style.width = step > 0 && step <= total ? (step/total*100)+'%' : '0%';
+  const qStart = 2;
+  const qEnd = qStart + total - 1;
+  const resultStep = qEnd + 1;
+  const historyStep = qEnd + 2;
+
+  const isQ = step >= qStart && step <= qEnd;
+  progressEl.style.display = isQ ? '' : 'none';
+  if (isQ) progressBar.style.width = ((step-qStart+1)/total*100)+'%';
 
   if (step === 0) {
-    const today = new Date().toISOString().slice(0,10);
-    const todayEntry = history.find(h => h.date === today);
+    // イントロ
     app.innerHTML = `
       <div style="font-size:12px;color:${A};letter-spacing:3px;font-weight:600;margin-bottom:20px;">CAT HEALTH CHECK</div>
-      <h1 style="font-size:24px;font-weight:700;color:${TM};line-height:1.6;margin-bottom:16px;">あなたの猫の体調を<br>チェックしましょう</h1>
-      <p style="color:${TS};font-size:14px;margin-bottom:40px;line-height:1.8;">8つの質問に答えるだけで<br>愛猫の健康状態を可視化します</p>
-      <button class="btn" onclick="step=1;scores={};render()">診断をはじめる</button>
-      ${todayEntry ? `<p style="margin-top:20px;font-size:12px;color:${TS};">本日の記録があります <button onclick="step=${total+1};render()" style="background:none;border:none;color:${A};cursor:pointer;font-size:12px;">結果を見る</button></p>` : ''}
-      ${history.length > 0 ? `<button onclick="step=${total+2};render()" style="background:none;border:none;color:${TS};cursor:pointer;font-size:12px;margin-top:8px;">過去の履歴</button>` : ''}
+      <h1 style="font-size:24px;font-weight:700;color:${TM};line-height:1.6;margin-bottom:16px;">愛猫の体調を<br>チェックしてみませんか？</h1>
+      <p style="color:${TS};font-size:14px;margin-bottom:12px;line-height:1.8;">毎日の様子から、猫の健康状態を<br>やさしく可視化します</p>
+      <p style="color:${TS};font-size:12px;margin-bottom:40px;">${total}の質問 / 約3分</p>
+      <button class="btn" onclick="step=1;render()">はじめる</button>
+      ${history.length > 0 ? `<button onclick="step=${historyStep};render()" style="background:none;border:none;color:${TS};cursor:pointer;font-size:12px;margin-top:16px;">過去の記録を見る</button>` : ''}
       <div style="margin-top:48px;" class="brand">by topet</div>`;
 
-  } else if (step >= 1 && step <= total) {
-    const cat = CATEGORIES[step-1];
-    const cur = scores[cat.key] || 0;
-    const isLast = step === total;
+  } else if (step === 1) {
+    // 名前入力
     app.innerHTML = `
-      <div class="step-count">${step} / ${total}</div>
       <div class="card">
-        <div style="font-size:40px;margin-bottom:16px;">${cat.icon}</div>
-        <h2 style="font-size:18px;font-weight:700;color:${TM};margin-bottom:6px;">${cat.label}</h2>
-        <p style="color:${TS};font-size:12px;margin-bottom:28px;line-height:1.7;">${cat.questions.join('<br>')}</p>
-        <div style="display:grid;gap:10px;">
-          ${CHOICES.map(c => `<button class="choice ${cur===c.v?'active':''}" onclick="scores['${cat.key}']=${c.v};render()"><div class="choice-label">${c.label}</div><div class="choice-sub">${c.sub}</div></button>`).join('')}
-        </div>
+        <div style="font-size:40px;margin-bottom:16px;">🐱</div>
+        <h2 style="font-size:18px;font-weight:700;color:${TM};margin-bottom:8px;">猫ちゃんのお名前を<br>教えてください</h2>
+        <p style="color:${TS};font-size:12px;margin-bottom:28px;">結果カードにお名前が表示されます</p>
+        <input type="text" class="name-input" id="cat-name-input" placeholder="例：みーちゃん" value="${catName}" maxlength="20" oninput="catName=this.value">
       </div>
       <div style="display:flex;gap:12px;margin-top:28px;">
-        <button class="btn-outline" onclick="step=${step-1};render()">戻る</button>
-        <button class="btn" style="padding:12px 36px;font-size:13px;" onclick="step=${isLast?total+1:step+1};${isLast?'save();':''}render()" ${cur>0?'':'disabled'}>${isLast?'結果を見る':'次へ'}</button>
+        <button class="btn-outline" onclick="step=0;render()">戻る</button>
+        <button class="btn" style="padding:12px 36px;font-size:13px;" onclick="localStorage.setItem('_catName',catName);step=2;scores={};render()">次へ</button>
+      </div>`;
+    setTimeout(() => {const el=document.getElementById('cat-name-input');if(el)el.focus();}, 100);
+
+  } else if (isQ) {
+    // 質問
+    const qi = step - qStart;
+    const q = QUESTIONS[qi];
+    const cur = scores[q.key] || 0;
+    const isLast = step === qEnd;
+    const optsHtml = q.opts.map((o,oi) => {
+      const active = cur === o.s && scores['_sel_'+q.key] === oi;
+      return `<button class="choice ${active?'active':''}" onclick="scores['${q.key}']=${o.s};scores['_sel_${q.key}']=${oi};render()"><div class="choice-label">${o.t}</div></button>`;
+    }).join('');
+
+    app.innerHTML = `
+      <div class="step-count">${qi+1} / ${total}</div>
+      <div class="card">
+        <div style="font-size:36px;margin-bottom:14px;">${q.icon}</div>
+        <h2 style="font-size:16px;font-weight:700;color:${TM};margin-bottom:24px;line-height:1.6;">${catName ? catName+'の' : ''}${q.q}</h2>
+        <div style="display:grid;gap:8px;">${optsHtml}</div>
+      </div>
+      <div style="display:flex;gap:12px;margin-top:28px;">
+        <button class="btn-outline" onclick="step=${step-1};render()">${step===qStart?'戻る':'前の質問'}</button>
+        <button class="btn" style="padding:12px 36px;font-size:13px;" onclick="step=${step+1};${isLast?'save();':''}render()" ${cur>0?'':'disabled'}>${isLast?'結果を見る':'次へ'}</button>
       </div>`;
 
-  } else if (step === total + 1) {
-    const today = new Date().toISOString().slice(0,10);
-    const todayEntry = history.find(h => h.date === today);
-    const sc = todayEntry ? todayEntry.scores : scores;
-    const avg = Object.values(sc).length ? (Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length).toFixed(1) : '0';
-    const mt = moodType(sc);
+  } else if (step === resultStep) {
+    // 結果
+    const cs = calcCategoryScores();
+    const vals = Object.values(cs);
+    const avg = vals.length ? (vals.reduce((s,v)=>s+v,0)/vals.length).toFixed(1) : '0';
+    const mt = getMoodType(cs);
     const dateStr = new Date().toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric'});
-    const miniItems = CATEGORIES.map(cat => {
-      const v = sc[cat.key]||0;
-      const dots = [1,2,3,4,5].map(d => `<span class="dot ${d<=v?'dot-on':'dot-off'}" style="${d<=v?'background:'+mt.color:''}"></span>`).join(' ');
-      return `<div style="display:flex;align-items:center;gap:6px;"><span style="font-size:11px;min-width:18px;">${cat.icon}</span><span style="font-size:11px;min-width:50px;color:${TM};">${cat.label}</span><div style="display:flex;gap:3px;">${dots}</div></div>`;
+    const displayName = catName || 'あなたの猫';
+
+    const miniItems = SCORE_CATEGORIES.map(cat => {
+      const v = Math.round(cs[cat.key]);
+      const dots = [1,2,3,4,5].map(d => `<span class="dot" style="background:${d<=v?mt.color:'#e0dcd8'};"></span>`).join(' ');
+      return `<div style="display:flex;align-items:center;gap:6px;"><span style="font-size:11px;min-width:18px;">${cat.icon}</span><span style="font-size:11px;min-width:45px;color:${TM};">${cat.label}</span><div style="display:flex;gap:3px;">${dots}</div></div>`;
     }).join('');
 
     app.innerHTML = `
       <div class="share-card">
         <div class="share-card-line" style="background:linear-gradient(90deg,${A},${mt.color});"></div>
         <div style="text-align:center;margin-bottom:24px;">
-          <div style="font-size:10px;color:${TS};letter-spacing:2px;margin-bottom:12px;">${dateStr}</div>
-          <div style="font-size:52px;margin:8px 0;">${mt.emoji}</div>
+          <div style="font-size:10px;color:${TS};letter-spacing:2px;margin-bottom:6px;">${dateStr}</div>
+          <div style="font-size:14px;font-weight:600;color:${A};margin-bottom:8px;">${displayName}の診断結果</div>
+          <div style="font-size:48px;margin:8px 0;">${mt.emoji}</div>
           <div style="font-size:20px;font-weight:700;color:${TM};margin-bottom:4px;">${mt.name}</div>
           <div style="font-size:13px;color:${TS};line-height:1.7;margin-top:8px;">${mt.msg}</div>
         </div>
@@ -169,9 +329,9 @@ function render() {
             <div style="font-size:10px;color:${TS};margin-top:2px;">SCORE / 5.0</div>
           </div>
           <div style="width:1px;height:50px;background:#f0ece8;"></div>
-          <div>${radarChart(sc, 140)}</div>
+          <div>${radarChart(cs, 150)}</div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;padding:0 4px;">${miniItems}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;padding:0 4px;">${miniItems}</div>
         <div style="text-align:center;margin-top:24px;padding-top:16px;border-top:1px solid #f0ece8;">
           <div style="font-size:9px;color:#c4c0bc;letter-spacing:3px;">CAT HEALTH CHECK</div>
           <div style="font-size:10px;color:#c4c0bc;margin-top:3px;">by topet</div>
@@ -180,19 +340,18 @@ function render() {
       <p style="font-size:11px;color:${TS};margin-top:16px;">スクリーンショットしてシェアしよう</p>
       <div style="display:flex;gap:12px;margin-top:16px;">
         <button class="btn-outline" onclick="scores={};step=0;render()">最初に戻る</button>
-        ${history.length > 0 ? `<button class="btn" style="padding:10px 24px;font-size:13px;" onclick="step=${total+2};render()">履歴を見る</button>` : ''}
+        ${history.length > 1 ? `<button class="btn" style="padding:10px 24px;font-size:13px;" onclick="step=${historyStep};render()">履歴を見る</button>` : ''}
       </div>`;
 
-  } else if (step === total + 2) {
+  } else if (step === historyStep) {
     const tableRows = [...history].reverse().slice(0,30).map(h => {
-      const vals = Object.values(h.scores);
+      const vals = Object.values(h.catScores || {});
       const avg = vals.length ? (vals.reduce((s,v)=>s+v,0)/vals.length).toFixed(1) : '-';
-      const o = overall(h.scores);
-      return `<tr style="border-bottom:1px solid #f0ece8;"><td style="padding:10px 14px;font-size:13px;">${h.date}</td><td style="padding:10px 14px;font-weight:700;color:${A};">${avg}</td><td style="padding:10px 14px;color:${TS};font-size:13px;">${o.text}</td></tr>`;
+      const mt = getMoodType(h.catScores || {});
+      return `<tr style="border-bottom:1px solid #f0ece8;"><td style="padding:10px 14px;font-size:13px;">${h.date}</td><td style="padding:10px 14px;font-size:13px;color:${TM};">${h.name||''}</td><td style="padding:10px 14px;font-weight:700;color:${A};">${avg}</td><td style="padding:10px 14px;color:${TS};font-size:12px;">${mt.name}</td></tr>`;
     }).join('');
-
     app.innerHTML = `
-      <div style="max-width:500px;width:100%;text-align:left;">
+      <div style="max-width:520px;width:100%;text-align:left;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;">
           <div>
             <div style="font-size:10px;color:${A};letter-spacing:2px;margin-bottom:4px;">HISTORY</div>
@@ -202,8 +361,8 @@ function render() {
         </div>
         <div style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,0.03);">
           <table style="width:100%;border-collapse:collapse;">
-            <thead><tr style="background:#faf8f5;"><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};letter-spacing:1px;">DATE</th><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};letter-spacing:1px;">SCORE</th><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};letter-spacing:1px;">STATUS</th></tr></thead>
-            <tbody>${tableRows || `<tr><td colspan="3" style="padding:20px;text-align:center;color:${TS};">履歴なし</td></tr>`}</tbody>
+            <thead><tr style="background:#faf8f5;"><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};">DATE</th><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};">NAME</th><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};">SCORE</th><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};">TYPE</th></tr></thead>
+            <tbody>${tableRows || `<tr><td colspan="4" style="padding:20px;text-align:center;color:${TS};">履歴なし</td></tr>`}</tbody>
           </table>
         </div>
       </div>`;
@@ -212,8 +371,9 @@ function render() {
 
 function save() {
   const today = new Date().toISOString().slice(0,10);
-  const idx = history.findIndex(h => h.date === today);
-  const entry = {date:today, scores:{...scores}};
+  const cs = calcCategoryScores();
+  const idx = history.findIndex(h => h.date === today && h.name === catName);
+  const entry = {date:today, name:catName, scores:{...scores}, catScores:cs};
   if (idx >= 0) history[idx] = entry; else history.push(entry);
   history.sort((a,b) => a.date.localeCompare(b.date));
   if (history.length > 90) history = history.slice(-90);
