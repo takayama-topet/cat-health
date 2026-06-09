@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>猫の体調チェック | topet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Noto Sans JP',sans-serif; background:#faf9f7; color:#2d2a26; min-height:100vh; }
+button { font-family:inherit; }
+#progress { position:fixed;top:0;left:0;right:0;height:3px;background:#eee;z-index:999; }
+#progress-bar { height:100%;width:0;background:#c4a882;transition:width 0.4s; }
+#app { display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:48px 20px; }
+.card { background:#fff;border:none;border-radius:20px;padding:40px 36px;max-width:480px;width:100%;box-shadow:0 2px 20px rgba(0,0,0,0.04); }
+.btn { background:#c4a882;color:#fff;border:none;border-radius:30px;padding:16px 48px;font-size:15px;font-weight:600;cursor:pointer;letter-spacing:1px;transition:opacity 0.2s; }
+.btn:hover { opacity:0.85; }
+.btn:disabled { background:#e8e5e1;color:#c4c0bc;cursor:default; }
+.btn:disabled:hover { opacity:1; }
+.btn-outline { background:#fff;color:#8c8580;border:1.5px solid #e8e5e1;border-radius:30px;padding:12px 28px;cursor:pointer;font-size:13px;transition:border-color 0.2s; }
+.btn-outline:hover { border-color:#c4a882; }
+.choice { display:block;width:100%;padding:16px 20px;border-radius:12px;border:1.5px solid #e8e5e1;background:#fff;cursor:pointer;text-align:left;transition:all 0.15s; }
+.choice:hover { border-color:#d4c8b8; }
+.choice.active { border-color:#c4a882;background:#f0e8dd; }
+.choice-label { font-size:14px;font-weight:500;color:#2d2a26; }
+.choice.active .choice-label { font-weight:700;color:#c4a882; }
+.choice-sub { font-size:11px;color:#8c8580;margin-top:2px; }
+.step-count { font-size:11px;color:#8c8580;letter-spacing:2px;margin-bottom:28px; }
+.brand { font-size:10px;color:#c4c0bc;letter-spacing:1px; }
+.share-card { background:#fff;border-radius:24px;padding:36px 32px;max-width:400px;width:100%;box-shadow:0 4px 30px rgba(0,0,0,0.06);position:relative;overflow:hidden; }
+.share-card-line { position:absolute;top:0;left:0;right:0;height:4px; }
+.dot { width:7px;height:7px;border-radius:50%;display:inline-block; }
+.dot-on { background:#c4a882; }
+.dot-off { background:#e0dcd8; }
+@media (max-width:520px) {
+  .card { padding:32px 24px; }
+  .share-card { padding:28px 20px; }
+  #app { padding:32px 16px; }
+}
+</style>
+</head>
+<body>
+<div id="progress" style="display:none;"><div id="progress-bar"></div></div>
+<div id="app"></div>
+
+<script>
+const A = '#c4a882', TM = '#2d2a26', TS = '#8c8580';
+
+const CATEGORIES = [
+  {key:'appetite',  label:'食欲',     icon:'🍽️', questions:['ごはんの食いつきはどうですか？','いつもの量を食べていますか？','おやつへの反応はありますか？']},
+  {key:'water',     label:'水分摂取', icon:'💧', questions:['水を飲む量は正常ですか？','水を飲む頻度は変わりましたか？']},
+  {key:'activity',  label:'活動量',   icon:'🏃', questions:['よく動き回っていますか？','遊びに反応しますか？','寝ている時間が増えましたか？']},
+  {key:'coat',      label:'毛並み',   icon:'✨', questions:['毛艶は良いですか？','毛玉や脱毛はありますか？','グルーミングは適度にしていますか？']},
+  {key:'excretion', label:'排泄',     icon:'🚽', questions:['うんちの状態は正常ですか？','おしっこの量・回数は正常ですか？','トイレ以外で粗相していませんか？']},
+  {key:'eyes_nose', label:'目・鼻',   icon:'👁️', questions:['目やにや涙は多くないですか？','鼻水やくしゃみはありますか？','目の輝きは正常ですか？']},
+  {key:'oral',      label:'口腔',     icon:'🦷', questions:['口臭はありますか？','よだれが多くないですか？','歯茎の色は正常（ピンク色）ですか？']},
+  {key:'mood',      label:'機嫌・様子',icon:'😺', questions:['いつも通りの性格ですか？','隠れたり引きこもっていませんか？','鳴き声に変化はありませんか？']},
+];
+
+const CHOICES = [
+  {v:5, label:'とても良い', sub:'絶好調！'},
+  {v:4, label:'良い', sub:'調子が良さそう'},
+  {v:3, label:'普通', sub:'特に変わりない'},
+  {v:2, label:'やや気になる', sub:'少し心配'},
+  {v:1, label:'気になる', sub:'明らかに変化がある'},
+];
+
+let step = 0;
+let scores = {};
+let history = JSON.parse(localStorage.getItem('_catHealthHistory') || '[]');
+const total = CATEGORIES.length;
+const app = document.getElementById('app');
+const progressEl = document.getElementById('progress');
+const progressBar = document.getElementById('progress-bar');
+
+function radarChart(sc, size) {
+  const cx=size/2,cy=size/2,r=size/2-30,n=CATEGORIES.length,as=Math.PI*2/n;
+  let grid='',axes='',labels='',data='';
+  for(let lv=1;lv<=5;lv++){const pts=[];for(let i=0;i<n;i++){const a=as*i-Math.PI/2;pts.push(`${cx+r*(lv/5)*Math.cos(a)},${cy+r*(lv/5)*Math.sin(a)}`);}grid+=`<polygon points="${pts.join(' ')}" fill="none" stroke="#e8e5e1" stroke-width="0.8"/>`;}
+  for(let i=0;i<n;i++){const a=as*i-Math.PI/2;axes+=`<line x1="${cx}" y1="${cy}" x2="${cx+r*Math.cos(a)}" y2="${cy+r*Math.sin(a)}" stroke="#e8e5e1" stroke-width="0.5"/>`;}
+  for(let i=0;i<n;i++){const a=as*i-Math.PI/2;labels+=`<text x="${cx+(r+18)*Math.cos(a)}" y="${cy+(r+18)*Math.sin(a)}" text-anchor="middle" dominant-baseline="central" fill="${TS}" font-size="9" font-weight="600">${CATEGORIES[i].icon}</text>`;}
+  if(Object.keys(sc).length){const pts=[],avg=Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length,color=avg>=4?'#c4a882':avg>=3?'#d4b896':'#a08868';for(let i=0;i<n;i++){const a=as*i-Math.PI/2,v=sc[CATEGORIES[i].key]||0;pts.push(`${cx+r*(v/5)*Math.cos(a)},${cy+r*(v/5)*Math.sin(a)}`);}data=`<polygon points="${pts.join(' ')}" fill="${color}" fill-opacity="0.15" stroke="${color}" stroke-width="2"/>`;for(let i=0;i<n;i++){const a=as*i-Math.PI/2,v=sc[CATEGORIES[i].key]||0;data+=`<circle cx="${cx+r*(v/5)*Math.cos(a)}" cy="${cy+r*(v/5)*Math.sin(a)}" r="3" fill="${color}"/>`;}}
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${grid}${axes}${data}${labels}</svg>`;
+}
+
+function overall(sc) {
+  if(!Object.keys(sc).length) return {text:'未回答',color:TS};
+  const avg=Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length;
+  if(avg>=4.5) return {text:'とても元気！',color:'#6b8e5e'};
+  if(avg>=3.5) return {text:'おおむね良好',color:'#6b8e5e'};
+  if(avg>=2.5) return {text:'少し気になる点あり',color:'#b8963c'};
+  if(avg>=1.5) return {text:'注意が必要',color:'#c08040'};
+  return {text:'獣医に相談を',color:'#b05050'};
+}
+
+function moodType(sc) {
+  const avg=Object.values(sc).length?Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length:0;
+  if(avg>=4.5) return {name:'絶好調キラキラモード',emoji:'✨',color:'#6b8e5e',msg:'今日の愛猫は最高にご機嫌！この調子をキープ！'};
+  if((sc.activity||0)>=4&&(sc.appetite||0)>=4) return {name:'元気いっぱいハンターモード',emoji:'🦁',color:'#6b8e5e',msg:'食欲も活動量もバッチリ！遊びたい気分みたい'};
+  if((sc.mood||0)>=4&&(sc.coat||0)>=4) return {name:'ご機嫌プリンセスモード',emoji:'👑',color:'#8b7bb0',msg:'毛並みツヤツヤ、ご機嫌な一日！'};
+  if(avg>=3.5) return {name:'まったりリラックスモード',emoji:'😌',color:'#7090b0',msg:'のんびり穏やかに過ごしています'};
+  if((sc.appetite||0)<=2||(sc.water||0)<=2) return {name:'ちょっとお疲れモード',emoji:'😿',color:'#c08040',msg:'食欲や水分が少し気になります。様子を見てあげて'};
+  if((sc.oral||0)<=2) return {name:'お口ケア注意モード',emoji:'🦷',color:'#c08040',msg:'口腔の状態が気になります。デンタルケアを意識して'};
+  if(avg>=2.5) return {name:'ちょっぴり気になるモード',emoji:'🤔',color:'#b8963c',msg:'少し気になる点あり。注意深く見守ってあげて'};
+  return {name:'お大事にモード',emoji:'🏥',color:'#b05050',msg:'体調が心配です。早めに獣医さんへ相談を'};
+}
+
+function render() {
+  progressEl.style.display = (step >= 1 && step <= total) ? '' : 'none';
+  progressBar.style.width = step > 0 && step <= total ? (step/total*100)+'%' : '0%';
+
+  if (step === 0) {
+    const today = new Date().toISOString().slice(0,10);
+    const todayEntry = history.find(h => h.date === today);
+    app.innerHTML = `
+      <div style="font-size:12px;color:${A};letter-spacing:3px;font-weight:600;margin-bottom:20px;">CAT HEALTH CHECK</div>
+      <h1 style="font-size:24px;font-weight:700;color:${TM};line-height:1.6;margin-bottom:16px;">あなたの猫の体調を<br>チェックしましょう</h1>
+      <p style="color:${TS};font-size:14px;margin-bottom:40px;line-height:1.8;">8つの質問に答えるだけで<br>愛猫の健康状態を可視化します</p>
+      <button class="btn" onclick="step=1;scores={};render()">診断をはじめる</button>
+      ${todayEntry ? `<p style="margin-top:20px;font-size:12px;color:${TS};">本日の記録があります <button onclick="step=${total+1};render()" style="background:none;border:none;color:${A};cursor:pointer;font-size:12px;">結果を見る</button></p>` : ''}
+      ${history.length > 0 ? `<button onclick="step=${total+2};render()" style="background:none;border:none;color:${TS};cursor:pointer;font-size:12px;margin-top:8px;">過去の履歴</button>` : ''}
+      <div style="margin-top:48px;" class="brand">by topet</div>`;
+
+  } else if (step >= 1 && step <= total) {
+    const cat = CATEGORIES[step-1];
+    const cur = scores[cat.key] || 0;
+    const isLast = step === total;
+    app.innerHTML = `
+      <div class="step-count">${step} / ${total}</div>
+      <div class="card">
+        <div style="font-size:40px;margin-bottom:16px;">${cat.icon}</div>
+        <h2 style="font-size:18px;font-weight:700;color:${TM};margin-bottom:6px;">${cat.label}</h2>
+        <p style="color:${TS};font-size:12px;margin-bottom:28px;line-height:1.7;">${cat.questions.join('<br>')}</p>
+        <div style="display:grid;gap:10px;">
+          ${CHOICES.map(c => `<button class="choice ${cur===c.v?'active':''}" onclick="scores['${cat.key}']=${c.v};render()"><div class="choice-label">${c.label}</div><div class="choice-sub">${c.sub}</div></button>`).join('')}
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;margin-top:28px;">
+        <button class="btn-outline" onclick="step=${step-1};render()">戻る</button>
+        <button class="btn" style="padding:12px 36px;font-size:13px;" onclick="step=${isLast?total+1:step+1};${isLast?'save();':''}render()" ${cur>0?'':'disabled'}>${isLast?'結果を見る':'次へ'}</button>
+      </div>`;
+
+  } else if (step === total + 1) {
+    const today = new Date().toISOString().slice(0,10);
+    const todayEntry = history.find(h => h.date === today);
+    const sc = todayEntry ? todayEntry.scores : scores;
+    const avg = Object.values(sc).length ? (Object.values(sc).reduce((s,v)=>s+v,0)/Object.values(sc).length).toFixed(1) : '0';
+    const mt = moodType(sc);
+    const dateStr = new Date().toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric'});
+    const miniItems = CATEGORIES.map(cat => {
+      const v = sc[cat.key]||0;
+      const dots = [1,2,3,4,5].map(d => `<span class="dot ${d<=v?'dot-on':'dot-off'}" style="${d<=v?'background:'+mt.color:''}"></span>`).join(' ');
+      return `<div style="display:flex;align-items:center;gap:6px;"><span style="font-size:11px;min-width:18px;">${cat.icon}</span><span style="font-size:11px;min-width:50px;color:${TM};">${cat.label}</span><div style="display:flex;gap:3px;">${dots}</div></div>`;
+    }).join('');
+
+    app.innerHTML = `
+      <div class="share-card">
+        <div class="share-card-line" style="background:linear-gradient(90deg,${A},${mt.color});"></div>
+        <div style="text-align:center;margin-bottom:24px;">
+          <div style="font-size:10px;color:${TS};letter-spacing:2px;margin-bottom:12px;">${dateStr}</div>
+          <div style="font-size:52px;margin:8px 0;">${mt.emoji}</div>
+          <div style="font-size:20px;font-weight:700;color:${TM};margin-bottom:4px;">${mt.name}</div>
+          <div style="font-size:13px;color:${TS};line-height:1.7;margin-top:8px;">${mt.msg}</div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:center;gap:20px;margin:24px 0;padding:20px 0;border-top:1px solid #f0ece8;border-bottom:1px solid #f0ece8;">
+          <div style="text-align:center;">
+            <div style="font-size:32px;font-weight:800;color:${A};">${avg}</div>
+            <div style="font-size:10px;color:${TS};margin-top:2px;">SCORE / 5.0</div>
+          </div>
+          <div style="width:1px;height:50px;background:#f0ece8;"></div>
+          <div>${radarChart(sc, 140)}</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;padding:0 4px;">${miniItems}</div>
+        <div style="text-align:center;margin-top:24px;padding-top:16px;border-top:1px solid #f0ece8;">
+          <div style="font-size:9px;color:#c4c0bc;letter-spacing:3px;">CAT HEALTH CHECK</div>
+          <div style="font-size:10px;color:#c4c0bc;margin-top:3px;">by topet</div>
+        </div>
+      </div>
+      <p style="font-size:11px;color:${TS};margin-top:16px;">スクリーンショットしてシェアしよう</p>
+      <div style="display:flex;gap:12px;margin-top:16px;">
+        <button class="btn-outline" onclick="scores={};step=0;render()">最初に戻る</button>
+        ${history.length > 0 ? `<button class="btn" style="padding:10px 24px;font-size:13px;" onclick="step=${total+2};render()">履歴を見る</button>` : ''}
+      </div>`;
+
+  } else if (step === total + 2) {
+    const tableRows = [...history].reverse().slice(0,30).map(h => {
+      const vals = Object.values(h.scores);
+      const avg = vals.length ? (vals.reduce((s,v)=>s+v,0)/vals.length).toFixed(1) : '-';
+      const o = overall(h.scores);
+      return `<tr style="border-bottom:1px solid #f0ece8;"><td style="padding:10px 14px;font-size:13px;">${h.date}</td><td style="padding:10px 14px;font-weight:700;color:${A};">${avg}</td><td style="padding:10px 14px;color:${TS};font-size:13px;">${o.text}</td></tr>`;
+    }).join('');
+
+    app.innerHTML = `
+      <div style="max-width:500px;width:100%;text-align:left;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;">
+          <div>
+            <div style="font-size:10px;color:${A};letter-spacing:2px;margin-bottom:4px;">HISTORY</div>
+            <h2 style="font-size:18px;font-weight:700;color:${TM};">体調チェック履歴</h2>
+          </div>
+          <button class="btn-outline" onclick="step=0;render()">戻る</button>
+        </div>
+        <div style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,0.03);">
+          <table style="width:100%;border-collapse:collapse;">
+            <thead><tr style="background:#faf8f5;"><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};letter-spacing:1px;">DATE</th><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};letter-spacing:1px;">SCORE</th><th style="padding:10px 14px;text-align:left;font-size:11px;color:${TS};letter-spacing:1px;">STATUS</th></tr></thead>
+            <tbody>${tableRows || `<tr><td colspan="3" style="padding:20px;text-align:center;color:${TS};">履歴なし</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+}
+
+function save() {
+  const today = new Date().toISOString().slice(0,10);
+  const idx = history.findIndex(h => h.date === today);
+  const entry = {date:today, scores:{...scores}};
+  if (idx >= 0) history[idx] = entry; else history.push(entry);
+  history.sort((a,b) => a.date.localeCompare(b.date));
+  if (history.length > 90) history = history.slice(-90);
+  localStorage.setItem('_catHealthHistory', JSON.stringify(history));
+}
+
+render();
+</script>
+</body>
+</html>
